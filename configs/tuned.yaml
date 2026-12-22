@@ -1,0 +1,11 @@
+stgcn:
+  alpha: 0.25
+  gamma: 3.0
+  lr: 0.001
+  wind_lambda: 2.0
+unet:
+  augment: true
+  lr: 0.001
+  unet_base: 16
+  unet_train: crop
+  weight_decay: 0.0001

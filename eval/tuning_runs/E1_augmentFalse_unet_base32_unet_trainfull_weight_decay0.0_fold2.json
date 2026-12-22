@@ -1,0 +1,58 @@
+{
+ "exp": "E1_augmentFalse_unet_base32_unet_trainfull_weight_decay0.0",
+ "fold": 2,
+ "best_epoch": 2,
+ "val": {
+  "iou": 0.08845903064551185,
+  "f1": 0.1625399361022364,
+  "auc": 0.5945067067442624,
+  "threshold": 0.26,
+  "n": 43145,
+  "pos": 1933
+ },
+ "test": {
+  "iou": 0.02498107494322483,
+  "f1": 0.04874446085672083,
+  "auc": 0.5485288330792653,
+  "threshold": 0.26,
+  "n": 38162,
+  "pos": 2884
+ },
+ "test_fires": [
+  "2018_fire_21459253",
+  "2018_fire_21804883",
+  "2018_fire_22257882",
+  "2020_fire_24104636",
+  "2020_fire_24332700",
+  "2020_fire_24461789",
+  "2020_fire_24604848"
+ ],
+ "val_fires": [
+  "2018_fire_21459249",
+  "2018_fire_21889744",
+  "2018_fire_21999354",
+  "2018_fire_22141577",
+  "2018_fire_22343688",
+  "2019_fire_23300712",
+  "2021_fire_25411057"
+ ],
+ "cfg": {
+  "seed": 42,
+  "lr": 0.001,
+  "epochs": 30,
+  "patience": 5,
+  "loss": "focal",
+  "alpha": 0.25,
+  "gamma": 2.0,
+  "snapshots": 4,
+  "hidden": 64,
+  "wind_lambda": 1.0,
+  "unet_base": 32,
+  "batch_size": 8,
+  "crop": 128,
+  "model": "unet",
+  "augment": false,
+  "unet_train": "full",
+  "weight_decay": 0.0
+ }
+}

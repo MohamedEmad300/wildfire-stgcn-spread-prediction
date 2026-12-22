@@ -1,0 +1,29 @@
+defaults:
+  seed: 42
+  lr: 0.001
+  epochs: 30
+  patience: 5
+  loss: focal
+  alpha: 0.25
+  gamma: 2.0
+  snapshots: 4
+  hidden: 64
+  wind_lambda: 1.0
+  unet_base: 32
+  batch_size: 8
+  crop: 128
+
+experiments:
+  E1:            # U-Net baseline (training regime + lr from configs/tuned.yaml, see D-004)
+    model: unet
+  E2:            # main STGCN: focal, wind edges, 4 snapshots
+    model: stgcn
+  E3:            # loss ablation
+    model: stgcn
+    loss: bce
+  E4:            # edge ablation: proximity only
+    model: stgcn
+    wind_lambda: 0.0
+  E5:            # temporal ablation: one snapshot
+    model: stgcn
+    snapshots: 1
