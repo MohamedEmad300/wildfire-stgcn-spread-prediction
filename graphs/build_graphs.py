@@ -19,8 +19,10 @@ import torch
 from scipy.ndimage import binary_dilation
 
 ROOT = Path(__file__).resolve().parents[1]
-CUBES = ROOT / "data" / "cubes"
-OUT = ROOT / "graphs" / "samples"
+import os  # noqa: E402
+SFX = f"_{os.environ['WILDFIRE_HORIZON']}" if os.environ.get("WILDFIRE_HORIZON") else ""  # 6h pipeline: D-007
+CUBES = ROOT / "data" / f"cubes{SFX}"
+OUT = ROOT / "graphs" / f"samples{SFX}"
 FRONT_RADIUS = 5  # cells (~1.9 km at 375 m); captures ~61% of next-day new burn (vs 53% at 3)
 T_IN = 4
 OFFS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
@@ -101,7 +103,7 @@ def main():
     random.Random(42).shuffle(fires)
     folds = [sorted(fires[i::5]) for i in range(5)]
     assert len(set(sum(folds, []))) == len(fires)
-    json.dump(folds, open(ROOT / "graphs" / "folds.json", "w"), indent=1)
+    json.dump(folds, open(ROOT / "graphs" / f"folds{SFX}.json", "w"), indent=1)
     print(len(fires), "fires ->", [len(f) for f in folds])
 
 

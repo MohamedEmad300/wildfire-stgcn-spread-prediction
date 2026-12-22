@@ -18,13 +18,13 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from models.nets import STGCN, UNet, bce_loss, focal_loss  # noqa: E402
-from train.common import ROOT, best_threshold, evaluate, set_seed, split_for  # noqa: E402
+from train.common import ROOT, SFX, best_threshold, evaluate, set_seed, split_for  # noqa: E402
 
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 N_LC = 17
 N_CONT = None  # set in main: all channels except 17 land-cover one-hots and the 2 burned/fire flags
-SAMPLES = ROOT / "graphs" / "samples"
-CUBES = ROOT / "data" / "cubes"
+SAMPLES = ROOT / "graphs" / f"samples{SFX}"
+CUBES = ROOT / "data" / f"cubes{SFX}"
 
 
 def load(fires):
@@ -46,11 +46,43 @@ def normx(x, mean, std):
 
 
 # ---------------------------------------------------------------- STGCN
+CORR_OFFS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+
+def corridor_edges(s, dists):
+    """E7 wind-corridor edges: long-range directed edges d cells away along the 8 compass
+    directions (d in dists). Weight per snapshot = max(0, cos theta) * wind speed(source) / distance,
+    i.e. only edges pointing downwind carry weight. Cached on the sample dict."""
+    key = "corr_" + "-".join(map(str, dists))
+    if key not in s:
+        from graphs.build_graphs import wind_weights
+        rows, cols = s["rows"].long().numpy(), s["cols"].long().numpy(); H, W = s["shape"]
+        lut = -np.ones((H, W), dtype=np.int64); lut[rows, cols] = np.arange(len(rows))
+        src, dst, dr, dc = [], [], [], []
+        for d in dists:
+            for r, c in CORR_OFFS:
+                rr, cc = rows + r * d, cols + c * d
+                ok = (rr >= 0) & (rr < H) & (cc >= 0) & (cc < W)
+                j = np.full(len(rows), -1); j[ok] = lut[rr[ok], cc[ok]]; m = j >= 0
+                src.append(np.nonzero(m)[0]); dst.append(j[m])
+                dr.append(np.full(m.sum(), r * d)); dc.append(np.full(m.sum(), c * d))
+        src, dst, dr, dc = map(np.concatenate, (src, dst, dr, dc))
+        x = s["x"].float().numpy()  # raw features: ch 2 wind speed, ch 3 wind-from direction (deg)
+        w = np.stack([wind_weights(src, dr, dc, x[t, :, 3], x[t, :, 2]) / np.hypot(dr, dc) for t in range(x.shape[0])])
+        s[key] = (torch.from_numpy(np.stack([src, dst])), torch.from_numpy(w).float())
+    return s[key]
+
+
 def graph_batch(s, cfg, mean, std):
     T = cfg["snapshots"]
     x = normx(s["x"][-T:], mean, std).to(DEV)
     w = s["prox"][None] + cfg["wind_lambda"] * s["wind"][-T:] / 10.0  # speed /10 m/s
-    return x, s["edge_index"].to(DEV), w.to(DEV)
+    ei = s["edge_index"]
+    if cfg.get("corridor"):
+        cei, cw = corridor_edges(s, [int(v) for v in str(cfg["corridor"]).split("-")])
+        ei = torch.cat([ei, cei], 1)
+        w = torch.cat([w, cfg.get("corridor_lambda", 1.0) * cw[-T:] / 10.0], 1)
+    return x, ei.to(DEV), w.to(DEV)
 
 
 def stgcn_predict(model, samples, cfg, mean, std):
@@ -209,7 +241,7 @@ def main():
         predict = unet_predict
     opt = torch.optim.Adam(model.parameters(), lr=cfg["lr"], weight_decay=cfg.get("weight_decay", 0.0))
     scaler = torch.amp.GradScaler(enabled=DEV == "cuda")
-    ck = ROOT / "models" / "checkpoints" / a.exp / f"fold{a.fold}"; ck.mkdir(parents=True, exist_ok=True)
+    ck = ROOT / "models" / f"checkpoints{SFX}" / a.exp / f"fold{a.fold}"; ck.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(cfg["seed"] + a.fold)
 
     mlflow.set_tracking_uri("sqlite:///" + (ROOT / "mlflow.db").as_posix())
@@ -271,7 +303,7 @@ def main():
         res = {"exp": a.exp, "fold": a.fold, "best_epoch": state["epoch"], "val": evaluate(pv, yv, thr),
                "test": evaluate(pt, yt, thr), "test_fires": te_f, "val_fires": va_f, "cfg": cfg}
         mlflow.log_metrics({f"test_{k}": v for k, v in res["test"].items() if isinstance(v, (int, float))})
-        out = ROOT / "eval" / "results"; out.mkdir(parents=True, exist_ok=True)
+        out = ROOT / "eval" / f"results{SFX}"; out.mkdir(parents=True, exist_ok=True)
         json.dump(res, open(out / f"{a.exp}_fold{a.fold}.json", "w"), indent=1)
         print("TEST", json.dumps(res["test"]))
 

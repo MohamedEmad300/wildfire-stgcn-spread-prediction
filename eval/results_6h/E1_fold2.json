@@ -1,0 +1,50 @@
+{
+ "exp": "E1",
+ "fold": 2,
+ "best_epoch": 11,
+ "val": {
+  "iou": 0.016379203375108575,
+  "f1": 0.032230496886827005,
+  "auc": 0.7315183527533627,
+  "threshold": 0.16,
+  "n": 129285,
+  "pos": 293
+ },
+ "test": {
+  "iou": 0.03152789005658852,
+  "f1": 0.061128526645768025,
+  "auc": 0.6202007966660702,
+  "threshold": 0.16,
+  "n": 98228,
+  "pos": 4937
+ },
+ "test_fires": [
+  "2019_fire_23159787",
+  "2020_fire_24025605",
+  "2020_fire_24332700"
+ ],
+ "val_fires": [
+  "2019_fire_23159842",
+  "2020_fire_24191402",
+  "2021_fire_24935867"
+ ],
+ "cfg": {
+  "seed": 42,
+  "lr": 0.001,
+  "epochs": 30,
+  "patience": 5,
+  "loss": "focal",
+  "alpha": 0.25,
+  "gamma": 2.0,
+  "snapshots": 4,
+  "hidden": 64,
+  "wind_lambda": 1.0,
+  "unet_base": 16,
+  "batch_size": 8,
+  "crop": 128,
+  "augment": true,
+  "unet_train": "crop",
+  "weight_decay": 0.0001,
+  "model": "unet"
+ }
+}

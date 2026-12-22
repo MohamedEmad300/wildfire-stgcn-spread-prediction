@@ -1,0 +1,16 @@
+.venv
+.git
+.dvc/cache
+data/raw
+data/cubes
+data/cubes_v1
+data/_v1_graph_samples
+data/s2
+graphs/samples
+models/checkpoints_v1
+models/checkpoints_tuning
+mlflow.db
+mlruns
+**/__pycache__
+.pytest_cache
+*.log

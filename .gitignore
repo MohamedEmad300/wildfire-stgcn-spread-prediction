@@ -16,3 +16,10 @@ models/checkpoints_tuning/
 models/checkpoints/E2_hidden64_layers4/
 models/checkpoints/E2_hidden128_layers6/
 *.log
+data/cubes_6h/*.npz
+graphs/samples_6h/
+data/s2/*.npz
+docker_*.log
+models/checkpoints/E2_corridor2-4_hidden128_layers4/
+models/checkpoints_6h/*/fold*/last.pt
+data/cubes_6h/mmap/

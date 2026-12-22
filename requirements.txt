@@ -10,3 +10,7 @@ matplotlib==3.11.2
 mlflow==3.19.0
 PyYAML==6.0.5
 pytest==9.2.0
+torch_geometric==2.8.1
+networkx==3.7
+requests==2.34.2
+dvc==3.67.1

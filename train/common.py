@@ -9,6 +9,10 @@ import torch
 from sklearn.metrics import roc_auc_score
 
 ROOT = Path(__file__).resolve().parents[1]
+# Forecast horizon. Default = next-day (WildfireSpreadTS daily). WILDFIRE_HORIZON=6h switches every data,
+# fold, checkpoint and result path to the 6-hour GOES pipeline (data/goes_6h.py, D-007).
+HORIZON = os.environ.get("WILDFIRE_HORIZON", "")
+SFX = f"_{HORIZON}" if HORIZON else ""
 
 
 def set_seed(seed: int):
@@ -20,7 +24,7 @@ def set_seed(seed: int):
 
 
 def folds():
-    return json.load(open(ROOT / "graphs" / "folds.json"))
+    return json.load(open(ROOT / "graphs" / f"folds{SFX}.json"))
 
 
 def split_for(fold: int):

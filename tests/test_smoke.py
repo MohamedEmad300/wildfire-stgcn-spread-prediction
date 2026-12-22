@@ -27,6 +27,28 @@ def test_unet_shape():
     assert UNet(8, base=8)(torch.randn(2, 8, 32, 40)).shape == (2, 32, 40)
 
 
+def test_reference_gcn_equals_pyg():
+    # the reference GCNConv (used for E1-E7 training) is numerically identical to PyG's GCNConv
+    from models.nets import GCNConv
+    from models.pyg_compat import GCNConv as PygGCNConv
+    torch.manual_seed(0)
+    ei = torch.randint(0, 60, (2, 400)); ei = ei[:, ei[0] != ei[1]]
+    x, w = torch.randn(60, 12), torch.rand(ei.shape[1])
+    ref = GCNConv(12, 16); pyg = PygGCNConv(12, 16); pyg.load_state_dict(ref.state_dict())
+    assert torch.allclose(ref(x, ei, w), pyg(x, ei, w), atol=1e-5)
+
+
+def test_corridor_edges_point_downwind():
+    from train.run import corridor_edges
+    rows, cols = np.nonzero(np.ones((9, 9), bool))
+    x = torch.zeros(1, 81, 45); x[..., 2] = 4.0; x[..., 3] = 270.0  # 4 m/s wind from the west
+    s = {"rows": torch.from_numpy(rows), "cols": torch.from_numpy(cols), "shape": (9, 9), "x": x}
+    ei, w = corridor_edges(s, [2, 4])
+    dc = cols[ei[1].numpy()] - cols[ei[0].numpy()]; dr = rows[ei[1].numpy()] - rows[ei[0].numpy()]
+    east = (dc > 0) & (dr == 0); west = dc < 0
+    assert np.allclose(w[0, east].numpy(), 4.0 / dc[east]) and np.allclose(w[0, west].numpy(), 0.0)
+
+
 def test_wind_direction():
     # wind FROM the west (270 deg) blows east: east-pointing edge gets full weight, west-pointing zero
     rows, cols = np.array([1, 1, 1]), np.array([0, 1, 2])

@@ -17,6 +17,12 @@ The implementation plan relies on three registered services:
 
 The project schedule cannot wait for them, so every data source and tool that depended on them is replaced by an open-access equivalent that needs no account or key.
 
+### Options considered
+
+1. Wait for Earth Engine, the FIRMS MAP_KEY and W&B to be approved. Rejected: approvals did not arrive in time.
+2. Use open, keyless alternatives: Planetary Computer / Copernicus Data Space / AWS Earth Search; the FIRMS archive / Earthdata / NOAA GOES on AWS; MLflow / TensorBoard / ClearML. **Chosen.**
+3. Drop the affected components. Rejected: they are core to the pack.
+
 ### Decision
 
 | Plan item | Original source | Replacement | Access |
@@ -69,6 +75,12 @@ On 2026-12-21, each replacement endpoint was checked and returned data without c
 ### Context
 
 The laptop has 45.8 GB free on C: and 240.6 GB free on D:. A naive approach would download full-disk GOES scans and whole satellite scenes and keep every derived artifact. Estimated cost: 400+ GB of downloads and 35+ GB on disk. The goal is to keep downloads and storage small without changing what the experiments measure.
+
+### Options considered
+
+1. Download full scenes or the full dataset. Rejected: tens to hundreds of GB on a laptop.
+2. Use a seeded subset and read only the needed bytes with HTTP range reads. **Chosen.**
+3. Use cloud compute. Rejected: no approved cloud account.
 
 ### Decision
 
@@ -141,6 +153,12 @@ The laptop has 45.8 GB free on C: and 240.6 GB free on D:. A naive approach woul
 
 The project must be finished within 24 hours. Two things rule out the plan's own data pipeline (GOES, FIRMS, Sentinel-2, ERA5 alignment) in that window: the download speed (~1.7 MB/s measured) and the build/debug time.
 
+### Options considered
+
+1. Keep the 6-hour GOES pipeline from D-002. Rejected: ingestion and alignment would not fit the 24-hour deadline.
+2. Use the pre-aligned daily WildfireSpreadTS dataset, with a next-day horizon. **Chosen.**
+3. Use a simulator-generated (synthetic) spread dataset. Rejected: weak external validity.
+
 ### Decision
 
 **Data**
@@ -201,6 +219,12 @@ The v1 results missed two of the three targets. A diagnosis found:
   - Neither did GroupNorm.
   - Nor did a smaller network.
 
+### Options considered
+
+1. Report the v1 results as they are. Rejected: the U-Net baseline was broken (overfitting), so the comparison was not fair.
+2. Add more fires and extra inputs, regularise the U-Net, and run tuning cycles selected on validation only. **Chosen.**
+3. Change the architecture first. Deferred: fix the baseline and the data before touching the model.
+
 ### Decision
 
 1. **More data.** The subset budget is raised to 4.0 GB, giving **92 fires** with the same seeded selection. The v1 list is kept as `data/raw/wsts_subset_fires_v1_35.json`.
@@ -233,6 +257,10 @@ The README's earlier claim that "only 61% of new burn inside the front zone lowe
 
 Tuning on the 5 rotating validation folds means every fire informs hyperparameter selection in some fold. This is a known limitation of non-nested CV.
 
+### Consequences
+
+The U-Net becomes a strong baseline, which changes the main conclusion: the U-Net beats the 2-layer STGCN (see D-005). Tuning is not nested, which is listed as a limitation.
+
 ## D-005 — Follow-up E6: deeper STGCN, added after the U-Net won
 
 **Date:** 2026-12-22
@@ -241,6 +269,12 @@ Tuning on the 5 rotating validation folds means every fire informs hyperparamete
 ### Context
 
 In the final v2 runs, the regularised U-Net (E1, IoU 0.143) beat the planned STGCN (E2, 0.115) in all 5 test folds (paired p = 0.014). The likely cause is receptive field. A 2-layer GCN sees about 2 cells (~750 m); the U-Net sees the whole fire.
+
+### Options considered
+
+1. Stop and report that the U-Net wins. Kept as the primary result.
+2. A deeper STGCN with a larger receptive field. **Chosen**, as a disclosed follow-up.
+3. A hybrid CNN encoder plus GCN, or GAT / graph transformer layers. Not done because of time; listed under Next steps in the README.
 
 ### Decision
 
@@ -261,3 +295,104 @@ This experiment was designed **after** test results showed the U-Net ahead. Sele
 | E6 vs E1 | −0.008 | 0.67 |
 
 E6 reached IoU 0.135 ± 0.017. It is statistically tied with the U-Net and has the highest AUC (0.821). Neither the 0.45 target nor the "+0.03 over U-Net" target is met.
+
+### Consequences
+
+The primary model E2 stays as pre-registered. E6 is reported separately as a follow-up and leads to the corridor experiment in D-006.
+
+
+## D-006 — Alignment with Project Pack 2: wind corridors, PyG, Sentinel-2 burn severity, DVC/Docker, extent IoU
+
+**Date:** 2026-12-22
+**Status:** Accepted
+
+### Context
+
+A check against Project Pack 2 found these gaps:
+- no burn-severity maps
+- no Sentinel-2 data
+- PyTorch Geometric not used
+- DVC not used
+- Docker not built
+- ADRs missing "Options"
+- "graph > grid" not shown
+- the IoU ≥ 0.45 bar not discussed against the evaluation convention
+
+The time box was 3 hours.
+
+### Options considered
+
+1. Do the full 6-hour GOES pipeline (Objective 2 verbatim). Rejected for the time box: about 1 day of work. It stays under Next steps, with the rationale in D-003.
+2. Close the cheaper gaps and add one disclosed follow-up model aimed at "graph > grid". **Chosen.**
+3. Report the gaps only. Rejected: several are quick to fix.
+
+### Decision
+
+1. **E7: wind-corridor edges.** Long-range directed edges 2–8 cells away along the 8 compass directions. The weight is `max(0, cos θ) · wind speed / distance`, so edges carry weight only when they point downwind. They are added on top of the E6 model. Corridor distances ({2,4} vs {2,4,8}) are chosen on mean **validation** IoU (`train/tune_corridor.py`); test metrics are not used.
+2. **PyG.** The STGCN now uses `torch_geometric.nn.GCNConv`, imported through `models/pyg_compat.py`. PyG 2.8.1 calls `torch.jit.script` at import, which PyTorch 2.16 removed; the shim replaces it with an identity decorator because TorchScript is not used. The reference GCNConv used to train E1–E7 is kept. A unit test shows it is numerically identical to PyG's layer with shared weights (max difference 0.0 in fp32), so the reported results are unaffected.
+3. **Sentinel-2 burn severity.** dNBR is computed from Sentinel-2 L2A, bands B08 and B12, with SCL cloud and shadow masking. Data comes from the keyless Earth Search STAC API on AWS open data, reading only the burned-extent window from 40 m COG overviews. It covers the held-out fires with the most spread (`data/s2_severity.py`). This is used for the severity maps and to characterise hits, misses and false alarms. It is not a model input.
+4. **Secondary extent IoU.** Burned extent at t+1 (cumulative) is reported next to the primary new-burn IoU, together with a persistence baseline (`eval/extent_iou.py`).
+5. **Reproducibility.**
+   - DVC pipeline `dvc.yaml`. Large data uses `cache: false`, so DVC tracks hashes and dependencies without copying ~13 GB into a cache.
+   - Docker image that builds with CPU PyTorch by default and with CUDA via a build argument, and runs the tests.
+   - `run_all.sh`.
+6. **"Options considered"** sections added to D-001 to D-005.
+7. The pack's "k-NN edges" are our 8-neighbour proximity edges: k-NN on the grid with k = 8.
+
+### Disclosure
+
+E7, like E6, was designed after the test results showed the U-Net ahead. It is reported as a follow-up; E2 remains the pre-registered main model.
+
+### Result
+
+| Item | Outcome |
+|---|---|
+| E7 (wind corridors 2/4/8, selected on validation) | Test IoU 0.133 ± 0.013. vs E6: −0.002 (p = 0.83). vs U-Net: −0.010 (p = 0.53). No gain; the "graph > grid by 0.03" target is not met. |
+| PyG swap | Every saved model reproduces its recorded test IoU through PyG GCNConv to within 2e-4 (mixed-precision rounding). |
+| Extent IoU | Every model is ≥ 0.82, but persistence (no spread) scores 0.911, so the metric does not separate the models and is not counted as meeting the 0.45 target. |
+| Sentinel-2 dNBR | Usable for 5 of 6 fires; one was excluded for smoke or cloud. 38–78% of E7 false-alarm cells show a burn signal (dNBR ≥ 0.10), which is evidence of VIIRS under-detection, i.e. label noise. |
+| Docker | Image builds and runs the 5 tests (CPU). |
+| DVC | `dvc dag` validates the 10-stage pipeline. |
+
+## D-007 — Objective 2: 6-hour horizon with GOES-17 fire detections
+
+**Date:** 2026-12-22
+**Status:** Accepted
+
+### Context
+
+Objective 2 asks for spread prediction 6 hours ahead. The main study is next-day (D-003), because WildfireSpreadTS is daily and no public 375 m fire product exists at 6-hour steps.
+
+### Options considered
+
+1. Leave Objective 2 for future work. Rejected: it is a stated objective.
+2. A 12-hour horizon from VIIRS day/night passes. Rejected: it does not match the objective.
+3. GOES fire detections at 6-hour steps on a subset of fires, reusing the whole modelling pipeline. **Chosen.**
+
+### Decision
+
+- Implement `data/goes_6h.py`:
+  - GOES-17 ABI FDCC fire detections, union per 6-hour UTC window, sampled hourly
+  - nearest-pixel sampling at 375 m cell centres with the GOES-R fixed-grid projection, verified against the PUG example to 1e-8 rad
+  - ERA5 hourly wind from Open-Meteo, as the window vector mean
+  - WildfireSpreadTS daily features
+  - burned state = GOES cumulative ∪ VIIRS burned area up to the previous day
+- Use 15 western fires from 2019–2021 with GOES-West coverage (seeded selection).
+- Switch all paths with `WILDFIRE_HORIZON=6h`, so the graph, model and evaluation code is unchanged.
+- Reuse the next-day tuned settings and do not retune, because of time. Run E1–E4 × 5 folds.
+- Training ran two processes at a time: RAM was the limit, at about 6–7 GB per 6-hour process.
+
+### Result
+
+| Comparison (6 h) | Mean ΔIoU | p |
+|---|---|---|
+| E2 STGCN (0.050) vs E1 U-Net (0.022) | +0.028 | 0.36 |
+| E2 vs E3 (focal vs BCE) | +0.012 | 0.12 |
+| E2 vs E4 (wind vs k-NN only) | −0.001 | 0.77 |
+
+None of the three targets is met. At 6 hours the STGCN–U-Net ranking reverses from next-day, but the difference is not significant with 3 fires per fold, and one fold dominates the variance.
+
+### Consequences
+
+- The README reports both horizons; the next-day study remains the main result.
+- Scaling the 6-hour study (more fires, its own tuning, GOES+VIIRS label fusion) is the first next step.

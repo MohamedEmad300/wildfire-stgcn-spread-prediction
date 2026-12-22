@@ -1,0 +1,63 @@
+# DVC pipeline: `dvc repro` rebuilds everything whose inputs changed; `dvc dag` shows the graph.
+# Large intermediate data (raw tiles ~4 GB, cubes ~9 GB) is declared with cache: false so DVC tracks
+# hashes and dependencies without duplicating it into .dvc/cache on a laptop (see DECISION_LOG D-006).
+stages:
+  download:
+    cmd: python data/download_subset.py
+    deps: [data/download_subset.py, data/remote_zip.py]
+    outs:
+      - data/raw/wsts: {cache: false}
+      - data/raw/wsts_subset_fires.json: {cache: false}
+  cubes:
+    cmd: python data/build_cubes.py
+    deps: [data/build_cubes.py, data/raw/wsts]
+    outs:
+      - data/cubes: {cache: false, persist: true}
+  graphs:
+    cmd: python graphs/build_graphs.py
+    deps: [graphs/build_graphs.py, data/cubes]
+    outs:
+      - graphs/samples: {cache: false}
+      - graphs/folds.json: {cache: false}
+  train:
+    cmd: >-
+      python -c "import subprocess,sys;
+      [subprocess.run([sys.executable,'train/run.py','--exp',e,'--fold',str(f)],check=True)
+      for e in ['E1','E2','E3','E4','E5'] for f in range(5)]"
+    deps: [train/run.py, train/common.py, models/nets.py, configs/experiments.yaml, configs/tuned.yaml, graphs/samples, graphs/folds.json]
+    outs:
+      - models/checkpoints/E1: {cache: false}
+      - models/checkpoints/E2: {cache: false}
+      - models/checkpoints/E3: {cache: false}
+      - models/checkpoints/E4: {cache: false}
+      - models/checkpoints/E5: {cache: false}
+  followup_depth:
+    cmd: python train/tune_depth.py && python eval/make_e6.py E6
+    deps: [train/tune_depth.py, train/run.py, models/nets.py, graphs/samples]
+    outs:
+      - configs/e6.yaml: {cache: false}
+      - eval/tuning_log_depth.md: {cache: false}
+  followup_corridor:
+    cmd: python train/tune_corridor.py && python eval/make_e6.py E7
+    deps: [train/tune_corridor.py, train/run.py, configs/e6.yaml, graphs/samples]
+    outs:
+      - configs/e7.yaml: {cache: false}
+      - eval/tuning_log_corridor.md: {cache: false}
+  evaluate:
+    cmd: python eval/summarize.py && python eval/extent_iou.py
+    deps: [eval/summarize.py, eval/extent_iou.py, configs/e6.yaml, configs/e7.yaml, models/checkpoints/E2]
+    outs:
+      - eval/results_table.md: {cache: false}
+      - eval/extent_iou.md: {cache: false}
+      - figures/ablation.png: {cache: false}
+  severity:
+    cmd: python data/s2_severity.py 6
+    deps: [data/s2_severity.py, graphs/folds.json]
+    outs:
+      - data/s2: {cache: false, persist: true}
+  figures:
+    cmd: python figures/make_figures.py
+    deps: [figures/make_figures.py, eval/results_table.md, data/s2]
+    outs:
+      - figures/spread_maps.png: {cache: false}
+      - figures/severity_maps.png: {cache: false}

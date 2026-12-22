@@ -1,11 +1,15 @@
-"""STGCN (GCNConv x2 per snapshot -> GRU -> linear) and a small U-Net."""
+"""STGCN (PyG GCNConv layers per snapshot -> GRU -> linear) and a small U-Net."""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from models.pyg_compat import GCNConv as PygGCNConv
+
 
 class GCNConv(nn.Module):
-    """Kipf & Welling GCN layer, same maths as torch_geometric.nn.GCNConv
+    """REFERENCE implementation used to train E1-E7 (kept for verification; tests/test_smoke.py shows it is
+    numerically identical to torch_geometric.nn.GCNConv, which the STGCN now uses).
+    Kipf & Welling GCN layer, same maths as torch_geometric.nn.GCNConv
     (self-loops weight 1, symmetric normalisation D^-1/2 (A+I) D^-1/2 with edge weights,
     degree computed at the target node). Implemented here because PyG 2.8.1 fails to
     import on PyTorch 2.16 (torch.jit.script removed)."""
@@ -38,11 +42,11 @@ class STGCN(nn.Module):
 
     def __init__(self, in_dim, hidden=64, dropout=0.1, layers=2):
         super().__init__()
-        self.conv1 = GCNConv(in_dim, hidden, add_self_loops=True, normalize=True)
-        self.conv2 = GCNConv(hidden, hidden, add_self_loops=True, normalize=True)
+        self.conv1 = PygGCNConv(in_dim, hidden, add_self_loops=True, normalize=True)
+        self.conv2 = PygGCNConv(hidden, hidden, add_self_loops=True, normalize=True)
         # E6 (deeper STGCN): extra residual GCN layers with LayerNorm widen the receptive field
         # from 2 hops (~750 m) to `layers` hops. layers=2 is exactly the original model.
-        self.extra = nn.ModuleList(GCNConv(hidden, hidden) for _ in range(layers - 2))
+        self.extra = nn.ModuleList(PygGCNConv(hidden, hidden) for _ in range(layers - 2))
         self.norms = nn.ModuleList(nn.LayerNorm(hidden) for _ in range(layers - 2))
         self.gru = nn.GRU(hidden, hidden, batch_first=False)
         self.head = nn.Linear(hidden, 1)
